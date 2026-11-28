@@ -2,8 +2,8 @@ SOURCE_FIRMWARE_PATH="$FW_DIR/$(echo -n "$SOURCE_FIRMWARE" | sed 's./._.g' | rev
 TARGET_FIRMWARE_PATH="$FW_DIR/$(echo -n "$TARGET_FIRMWARE" | sed 's./._.g' | rev | cut -d "_" -f2- | rev)"
 
 if [ -f "$TARGET_FIRMWARE_PATH/system/system/etc/libuwb-cal.conf" ]; then
-    if ! grep -q "uwbcountrycode" "$WORK_DIR/product/etc/build.prop"; then
-        sed -i "/usb.config/a ro.boot.uwbcountrycode=ff" "$WORK_DIR/product/etc/build.prop"
+    if [ -z "$(GET_PROP "product" "ro.boot.uwbcountrycode")" ]; then
+        SET_PROP "product" "ro.boot.uwbcountrycode" "ff"
     fi
 
     ADD_TO_WORK_DIR "$TARGET_FIRMWARE_PATH" "system" "system/etc/libuwb-cal.conf" 0 0 644 "u:object_r:system_file:s0"

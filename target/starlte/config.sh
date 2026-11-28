@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Salvo Giangreco
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Device configuration file for Galaxy S9 (Exynos) (starlte)
+TARGET_NAME="Galaxy S9 (Exynos)"
+TARGET_CODENAME="starlte"
+TARGET_ASSERT_MODEL=("SM-G960F" "SM-G960F/DS" "SM-G960FD" "SM-G960N")
+TARGET_PLATFORM="exynos9810"
+TARGET_FIRMWARE="SM-G960F/PHN/352410095670563"
+TARGET_EXTRA_FIRMWARES=()
+TARGET_PRODUCT_FIRST_API_LEVEL=26
+
+# SEC Product Feature
+TARGET_HAS_MASS_CAMERA_APP=true
+TARGET_SSRM_CONFIG_NAME="ssrm_default"
+TARGET_SUPPORT_CUTOUT_PROTECTION=false

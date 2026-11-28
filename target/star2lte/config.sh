@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Salvo Giangreco
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Device configuration file for Galaxy S9+ (Exynos) (star2lte)
+TARGET_NAME="Galaxy S9+ (Exynos)"
+TARGET_CODENAME="star2lte"
+TARGET_ASSERT_MODEL=("SM-G965F" "SM-G965F/DS" "SM-G965FD" "SM-G965N")
+TARGET_PLATFORM="exynos9810"
+TARGET_FIRMWARE="SM-G965F/PHN/352966091234565"
+TARGET_EXTRA_FIRMWARES=()
+TARGET_PRODUCT_FIRST_API_LEVEL=26
+
+# SEC Product Feature
+TARGET_HAS_MASS_CAMERA_APP=true
+TARGET_SSRM_CONFIG_NAME="ssrm_default"
+TARGET_SUPPORT_CUTOUT_PROTECTION=false

@@ -20,6 +20,8 @@
 
 set -Eeuo pipefail
 
+TARGET_USE_DYNAMIC_PARTITIONS="${TARGET_USE_DYNAMIC_PARTITIONS:-true}"
+
 # [
 GET_PROP()
 {
@@ -85,6 +87,13 @@ GET_SPARSE_IMG_SIZE()
     BLOCK_SIZE=$(echo "$FILE_INFO" | grep -o "[[:digit:]]*" | sed "4p;d")
 
     echo "$BLOCKS * $BLOCK_SIZE" | bc -l
+}
+
+GET_PARTITION_SIZE()
+{
+    local VAR="TARGET_$(tr '[:lower:]' '[:upper:]' <<< "$1")_PARTITION_SIZE"
+
+    echo "${!VAR:-0}"
 }
 
 GENERATE_OP_LIST()
@@ -303,6 +312,7 @@ GENERATE_UPDATER_SCRIPT()
 
         PRINT_HEADER
 
+        if ${TARGET_USE_DYNAMIC_PARTITIONS}; then
         echo -e "\n# --- Start patching dynamic partitions ---\n\n"
         echo -e "# Update dynamic partition metadata\n"
         echo -n 'assert(update_dynamic_partitions(package_extract_file("dynamic_partitions_op_list")'
@@ -369,6 +379,21 @@ GENERATE_UPDATER_SCRIPT()
             echo    '  abort("E2001: Failed to update system_dlkm image.");'
         fi
         echo -e "\n# --- End patching dynamic partitions ---\n"
+        else
+            # Legacy non-dynamic devices: write the generated images directly
+            # to their by-name block devices.
+            for p in system vendor product system_ext odm vendor_dlkm odm_dlkm system_dlkm; do
+                if [ ! -f "$TMP_DIR/$p.transfer.list" ]; then
+                    continue
+                fi
+
+                echo -e "\n# Patch partition $p\n"
+                echo    "ui_print(\"Patching $p image unconditionally...\");"
+                echo    'show_progress(0.100000, 0);'
+                echo    "block_image_update(\"$TARGET_BOOT_DEVICE_PATH/$p\", package_extract_file(\"$p.transfer.list\"), \"$p.new.dat.br\", \"$p.patch.dat\") ||"
+                echo    "  abort(\"E2001: Failed to update $p image.\");"
+            done
+        fi
         if $HAS_DTBO; then
             echo    'ui_print("Full Patching dtbo.img img...");'
             echo -n 'package_extract_file("dtbo.img", "'
@@ -417,6 +442,16 @@ GENERATE_BUILD_INFO()
         echo "version=$ROM_VERSION"
         echo "timestamp=$ROM_BUILD_TIMESTAMP"
         echo "security_patch_version=$(GET_PROP "ro.build.version.security_patch" "$WORK_DIR/system/system/build.prop")"
+        echo "use_dynamic_partitions=$TARGET_USE_DYNAMIC_PARTITIONS"
+        if $TARGET_USE_DYNAMIC_PARTITIONS; then
+            echo "super_partition_size=$TARGET_SUPER_PARTITION_SIZE"
+            echo "super_partition_group=$TARGET_SUPER_GROUP_NAME"
+            echo "super_${TARGET_SUPER_GROUP_NAME}_group_size=$TARGET_SUPER_GROUP_SIZE"
+        else
+            for p in system vendor product odm; do
+                echo "${p}_partition_size=$(GET_PARTITION_SIZE "$p")"
+            done
+        fi
     } >> "$BUILD_INFO_FILE"
 
     true
@@ -446,13 +481,27 @@ while read -r i; do
     mv "$WORK_DIR/$PARTITION.img" "$TMP_DIR/$PARTITION.img"
 done <<< "$(find "$WORK_DIR" -mindepth 1 -maxdepth 1 -type d)"
 
-echo "Building unsparse_super_empty.img"
-[ -f "$TMP_DIR/unsparse_super_empty.img" ] && rm -f "$TMP_DIR/unsparse_super_empty.img"
-CMD="lpmake $(GENERATE_LPMAKE_OPT)"
-$CMD &> /dev/null
+if $TARGET_USE_DYNAMIC_PARTITIONS; then
+    echo "Building unsparse_super_empty.img"
+    [ -f "$TMP_DIR/unsparse_super_empty.img" ] && rm -f "$TMP_DIR/unsparse_super_empty.img"
+    CMD="lpmake $(GENERATE_LPMAKE_OPT)"
+    $CMD &> /dev/null
 
-echo "Generating dynamic_partitions_op_list"
-GENERATE_OP_LIST
+    echo "Generating dynamic_partitions_op_list"
+    GENERATE_OP_LIST
+else
+    echo "Verifying non-dynamic partition sizes"
+    for p in system vendor product system_ext odm; do
+        [ -f "$TMP_DIR/$p.img" ] || continue
+
+        IMG_SIZE="$(stat -c "%s" "$TMP_DIR/$p.img")"
+        PART_SIZE="$(GET_PARTITION_SIZE "$p")"
+        if [ "$PART_SIZE" != "0" ] && [ "$PART_SIZE" != "none" ] && [ "$IMG_SIZE" -gt "$PART_SIZE" ]; then
+            echo "$p image ($IMG_SIZE) is bigger than the target partition size ($PART_SIZE)."
+            exit 1
+        fi
+    done
+fi
 
 while read -r i; do
     PARTITION="$(basename "$i" | sed "s/.img//g")"

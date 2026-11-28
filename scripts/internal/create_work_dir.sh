@@ -26,7 +26,7 @@ COPY_SOURCE_FIRMWARE()
     MODEL=$(echo -n "$SOURCE_FIRMWARE" | cut -d "/" -f 1)
     REGION=$(echo -n "$SOURCE_FIRMWARE" | cut -d "/" -f 2)
 
-    local COMMON_FOLDERS="odm product system"
+    local COMMON_FOLDERS="odm system"
     for folder in $COMMON_FOLDERS
     do
         if [ ! -d "$WORK_DIR/$folder" ]; then
@@ -36,6 +36,43 @@ COPY_SOURCE_FIRMWARE()
             cp --preserve=all "$FW_DIR/${MODEL}_${REGION}/fs_config-$folder" "$WORK_DIR/configs"
         fi
     done
+
+    if [ -d "$FW_DIR/${MODEL}_${REGION}/product" ]; then
+        if ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+            if [ ! -d "$WORK_DIR/product" ]; then
+                mkdir -p "$WORK_DIR/product"
+                cp -a --preserve=all "$FW_DIR/${MODEL}_${REGION}/product" "$WORK_DIR"
+                cp --preserve=all "$FW_DIR/${MODEL}_${REGION}/file_context-product" "$WORK_DIR/configs"
+                cp --preserve=all "$FW_DIR/${MODEL}_${REGION}/fs_config-product" "$WORK_DIR/configs"
+            fi
+        else
+            if [ ! -f "$WORK_DIR/.product_merged" ]; then
+                echo "- Merging /product into /system/product"
+                [ -L "$WORK_DIR/system/product" ] && rm -f "$WORK_DIR/system/product"
+                [ -e "$WORK_DIR/system/product" ] && rm -rf "$WORK_DIR/system/product"
+                [ -L "$WORK_DIR/system/system/product" ] && rm -f "$WORK_DIR/system/system/product"
+                [ -e "$WORK_DIR/system/system/product" ] && rm -rf "$WORK_DIR/system/system/product"
+                rm -f "$WORK_DIR/configs/file_context-product" "$WORK_DIR/configs/fs_config-product"
+                mkdir -p "$WORK_DIR/system/system"
+                cp -a --preserve=all "$FW_DIR/${MODEL}_${REGION}/product" "$WORK_DIR/system/system/"
+                ln -sf "/system/product" "$WORK_DIR/system/product"
+                {
+                    echo "/product u:object_r:system_file:s0"
+                    [ -f "$FW_DIR/${MODEL}_${REGION}/file_context-product" ] && \
+                        sed "s/^\/product/\/system\/product/g" "$FW_DIR/${MODEL}_${REGION}/file_context-product"
+                } >> "$WORK_DIR/configs/file_context-system"
+                {
+                    echo "product 0 0 644 capabilities=0x0"
+                    echo "system/product 0 0 755 capabilities=0x0"
+                    if [ -f "$FW_DIR/${MODEL}_${REGION}/fs_config-product" ]; then
+                        sed "1d" "$FW_DIR/${MODEL}_${REGION}/fs_config-product" | \
+                            sed "s/^product/system\/product/g"
+                    fi
+                } >> "$WORK_DIR/configs/fs_config-system"
+                touch "$WORK_DIR/.product_merged"
+            fi
+        fi
+    fi
 
     if $SOURCE_HAS_SYSTEM_EXT; then
         if ! $TARGET_HAS_SYSTEM_EXT; then

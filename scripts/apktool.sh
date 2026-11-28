@@ -117,7 +117,14 @@ DO_DECOMPILE()
         "/system/"*)
             APK_PATH="$WORK_DIR/system$OUT_DIR"
             ;;
-        "/odm/"* | "/product/"* | "/system_dlkm/"* | "/vendor/"* | "/vendor_dlkm/"*)
+        "/product/"*)
+            if ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+                APK_PATH="$WORK_DIR$OUT_DIR"
+            else
+                APK_PATH="$WORK_DIR/system/system$OUT_DIR"
+            fi
+            ;;
+        "/odm/"* | "/system_dlkm/"* | "/vendor/"* | "/vendor_dlkm/"*)
             APK_PATH="$WORK_DIR$OUT_DIR"
             ;;
         *)
@@ -194,7 +201,14 @@ DO_RECOMPILE()
         "/system/"*)
             APK_PATH="$WORK_DIR/system$IN_DIR"
             ;;
-        "/odm/"* | "/product/"* | "/system_dlkm/"* | "/vendor/"* | "/vendor_dlkm/"*)
+        "/product/"*)
+            if ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+                APK_PATH="$WORK_DIR$IN_DIR"
+            else
+                APK_PATH="$WORK_DIR/system/system$IN_DIR"
+            fi
+            ;;
+        "/odm/"* | "/system_dlkm/"* | "/vendor/"* | "/vendor_dlkm/"*)
             APK_PATH="$WORK_DIR$IN_DIR"
             ;;
         *)

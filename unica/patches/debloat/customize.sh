@@ -1,6 +1,10 @@
 # Dexpreopt
-for f in $(find "$WORK_DIR/product" -type d -name "oat"); do
-    DELETE_FROM_WORK_DIR "product" "${f//$WORK_DIR\/product\//}"
+PRODUCT_DIR="$WORK_DIR/product"
+if ! ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+    PRODUCT_DIR="$WORK_DIR/system/system/product"
+fi
+for f in $(find "$PRODUCT_DIR" -type d -name "oat"); do
+    DELETE_FROM_WORK_DIR "product" "${f//$PRODUCT_DIR\//}"
 done
 for f in $(find "$WORK_DIR/system" -type d -name "oat"); do
     DELETE_FROM_WORK_DIR "system" "${f//$WORK_DIR\/system\//}"

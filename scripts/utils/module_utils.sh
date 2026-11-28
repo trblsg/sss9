@@ -78,7 +78,8 @@ _GET_PROP_FILES_PATH()
                     $WORK_DIR/vendor/build.prop"
                 ;;
             "product")
-                FILES="$WORK_DIR/product/etc/build.prop"
+                FILES="$WORK_DIR/product/etc/build.prop
+                    $WORK_DIR/system/system/product/etc/build.prop"
                 ;;
             "system_ext")
                 FILES="$WORK_DIR/system_ext/etc/build.prop
@@ -112,7 +113,8 @@ _GET_PROP_FILES_PATH()
             $WORK_DIR/vendor/vendor_dlkm/etc/build.prop
             $WORK_DIR/vendor/odm_dlkm/etc/build.prop
             $WORK_DIR/odm/etc/build.prop
-            $WORK_DIR/product/etc/build.prop"
+            $WORK_DIR/product/etc/build.prop
+            $WORK_DIR/system/system/product/etc/build.prop"
     fi
 
     echo "${FILES// }"
@@ -142,7 +144,11 @@ _GET_SELINUX_LABEL()
 
     case "$PARTITION" in
         "product")
-            FC_FILE="$WORK_DIR/product/etc/selinux/product_file_contexts"
+            if ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+                FC_FILE="$WORK_DIR/product/etc/selinux/product_file_contexts"
+            else
+                FC_FILE="$WORK_DIR/system/system/product/etc/selinux/product_file_contexts"
+            fi
             ;;
         "vendor")
             FC_FILE="$WORK_DIR/vendor/etc/selinux/vendor_file_contexts"
@@ -243,9 +249,19 @@ ADD_TO_WORK_DIR()
         FILE="${FILE:1}"
     done
 
+    local TARGET_PARTITION="$PARTITION"
+    local SOURCE_META_PARTITION="$PARTITION"
+    local MERGED_PRODUCT=false
+    local MERGED_SYSTEM_EXT=false
     local SOURCE_FILE="$SOURCE"
     local TARGET_FILE="$WORK_DIR"
-    if [[ "$PARTITION" == "system_ext" ]]; then
+
+    if [[ "$PARTITION" == "product" ]] && ! ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+        MERGED_PRODUCT=true
+        TARGET_PARTITION="system"
+        SOURCE_FILE+="/product/$FILE"
+        TARGET_FILE+="/system/system/product/$FILE"
+    elif [[ "$PARTITION" == "system_ext" ]]; then
         if [ -d "$SOURCE/system_ext" ]; then
             SOURCE_FILE+="/system_ext/$FILE"
         elif [ -d "$SOURCE/system/system/system_ext" ]; then
@@ -257,9 +273,9 @@ ADD_TO_WORK_DIR()
         if $TARGET_HAS_SYSTEM_EXT; then
             TARGET_FILE+="/system_ext/$FILE"
         else
-            PARTITION="system"
-            FILE="system/system_ext/$FILE"
-            TARGET_FILE+="/system/$FILE"
+            MERGED_SYSTEM_EXT=true
+            TARGET_PARTITION="system"
+            TARGET_FILE+="/system/system/system_ext/$FILE"
         fi
     elif [[ "$PARTITION" == "system" ]]; then
         if [ -d "$SOURCE/system/system" ]; then
@@ -291,15 +307,31 @@ ADD_TO_WORK_DIR()
         cp -a -T "$SOURCE_FILE" "$TARGET_FILE"
     fi
 
-    local ENTRY="${TARGET_FILE//$WORK_DIR\//}"
-    [[ "$PARTITION" == "system" ]] && ENTRY="${ENTRY//system\/system\//system/}"
+    local ENTRY
+    local SOURCE_ENTRY
+    if $MERGED_PRODUCT; then
+        ENTRY="system/product/$FILE"
+        SOURCE_ENTRY="product/$FILE"
+    elif $MERGED_SYSTEM_EXT; then
+        ENTRY="system/system_ext/$FILE"
+        SOURCE_ENTRY="system_ext/$FILE"
+    else
+        ENTRY="${TARGET_FILE//$WORK_DIR\//}"
+        [[ "$TARGET_PARTITION" == "system" ]] && ENTRY="${ENTRY//system\/system\//system/}"
+        SOURCE_ENTRY="$ENTRY"
+    fi
     ENTRY="${ENTRY%/.}"
+    SOURCE_ENTRY="${SOURCE_ENTRY%/.}"
 
-    if ! grep -q -F "$ENTRY " "$WORK_DIR/configs/fs_config-$PARTITION" 2> /dev/null; then
+    local SOURCE_LINE
+
+    if ! grep -q -F "$ENTRY " "$WORK_DIR/configs/fs_config-$TARGET_PARTITION" 2> /dev/null; then
         if [ "$USER" ] && [ "$GROUP" ] && [ "$MODE" ]; then
-            echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
-        elif grep -q -F "$ENTRY " "$SOURCE/fs_config-$PARTITION" 2> /dev/null; then
-            grep -F "$ENTRY " "$SOURCE/fs_config-$PARTITION" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+            echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
+        elif grep -q -F "$SOURCE_ENTRY " "$SOURCE/fs_config-$SOURCE_META_PARTITION" 2> /dev/null; then
+            SOURCE_LINE="$(grep -F "$SOURCE_ENTRY " "$SOURCE/fs_config-$SOURCE_META_PARTITION" | head -n 1)"
+            SOURCE_LINE="${SOURCE_LINE#"$SOURCE_ENTRY "}"
+            echo "$ENTRY $SOURCE_LINE" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
         else
             _ECHO_STDERR WARN "No fs_config entry found for \"$ENTRY\" in \"${SOURCE//$SRC_DIR\//}\". Using default values"
 
@@ -307,101 +339,146 @@ ADD_TO_WORK_DIR()
             GROUP=0
             MODE=644
             if [ -d "$TARGET_FILE" ]; then
-                [[ "$PARTITION" == "vendor" ]] && GROUP=2000
+                [[ "$TARGET_PARTITION" == "vendor" ]] && GROUP=2000
                 MODE=755
             fi
 
-            echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+            echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
         fi
     fi
 
-    if ! grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$ENTRY") " "$WORK_DIR/configs/file_context-$PARTITION" 2> /dev/null; then
+    local TARGET_FC_ENTRY
+    local SOURCE_FC_ENTRY
+    TARGET_FC_ENTRY="$(_HANDLE_SPECIAL_CHARS "$ENTRY")"
+    SOURCE_FC_ENTRY="$(_HANDLE_SPECIAL_CHARS "$SOURCE_ENTRY")"
+
+    if ! grep -q -F "/$TARGET_FC_ENTRY " "$WORK_DIR/configs/file_context-$TARGET_PARTITION" 2> /dev/null; then
         if [ "$LABEL" ]; then
-            echo "/$(_HANDLE_SPECIAL_CHARS "$ENTRY") $LABEL" >> "$WORK_DIR/configs/file_context-$PARTITION"
-        elif grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$ENTRY") " "$SOURCE/file_context-$PARTITION" 2> /dev/null; then
-            grep -F "/$(_HANDLE_SPECIAL_CHARS "$ENTRY") " "$SOURCE/file_context-$PARTITION" >> "$WORK_DIR/configs/file_context-$PARTITION"
+            echo "/$TARGET_FC_ENTRY $LABEL" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
+        elif grep -q -F "/$SOURCE_FC_ENTRY " "$SOURCE/file_context-$SOURCE_META_PARTITION" 2> /dev/null; then
+            SOURCE_LINE="$(grep -F "/$SOURCE_FC_ENTRY " "$SOURCE/file_context-$SOURCE_META_PARTITION" | head -n 1)"
+            SOURCE_LINE="${SOURCE_LINE#"/$SOURCE_FC_ENTRY "}"
+            echo "/$TARGET_FC_ENTRY $SOURCE_LINE" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
         else
             _ECHO_STDERR WARN "No file_context entry found for \"$ENTRY\" in \"${SOURCE//$SRC_DIR\//}\". Using default value"
 
-            LABEL="$(_GET_SELINUX_LABEL "$PARTITION" "/$ENTRY")"
+            LABEL="$(_GET_SELINUX_LABEL "$SOURCE_META_PARTITION" "/$SOURCE_ENTRY")"
 
-            echo "/$(_HANDLE_SPECIAL_CHARS "$ENTRY") $LABEL" >> "$WORK_DIR/configs/file_context-$PARTITION"
+            echo "/$TARGET_FC_ENTRY $LABEL" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
         fi
     fi
 
     if [ -d "$TARGET_FILE" ]; then
-        local FILES
-        FILES="$(find "${SOURCE_FILE%/.}")"
-        FILES="${FILES//$SOURCE\//}"
-        [[ "$PARTITION" == "system" ]] && FILES="${FILES//system\/system\//system/}"
-        $TARGET_HAS_SYSTEM_EXT || FILES="${FILES//system_ext\//system/system_ext/}"
+        local SOURCE_FILES
+        local TARGET_FILES
+        local SOURCE_F
+
+        SOURCE_FILES="$(find "${SOURCE_FILE%/.}")"
+        SOURCE_FILES="${SOURCE_FILES//$SOURCE\//}"
+        TARGET_FILES="$SOURCE_FILES"
+        if $MERGED_PRODUCT; then
+            TARGET_FILES="${TARGET_FILES//product\//system\/product/}"
+        elif $MERGED_SYSTEM_EXT; then
+            TARGET_FILES="${TARGET_FILES//system_ext\//system\/system_ext/}"
+        elif [[ "$TARGET_PARTITION" == "system" ]]; then
+            TARGET_FILES="${TARGET_FILES//system\/system\//system/}"
+        fi
 
         # shellcheck disable=SC2116
-        for f in $(echo "$FILES"); do
+        for f in $(echo "$TARGET_FILES"); do
             _IS_VALID_PARTITION_NAME "$f" && continue
 
-            if ! grep -q -F "$f " "$WORK_DIR/configs/fs_config-$PARTITION" 2> /dev/null; then
-                if grep -q -F "$f " "$SOURCE/fs_config-$PARTITION" 2> /dev/null; then
-                    grep -F "$f " "$SOURCE/fs_config-$PARTITION" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+            SOURCE_F="$f"
+            if $MERGED_PRODUCT; then
+                SOURCE_F="${SOURCE_F//system\/product\//product/}"
+            elif $MERGED_SYSTEM_EXT; then
+                SOURCE_F="${SOURCE_F//system\/system_ext\//system_ext/}"
+            fi
+
+            if ! grep -q -F "$f " "$WORK_DIR/configs/fs_config-$TARGET_PARTITION" 2> /dev/null; then
+                if grep -q -F "$SOURCE_F " "$SOURCE/fs_config-$SOURCE_META_PARTITION" 2> /dev/null; then
+                    SOURCE_LINE="$(grep -F "$SOURCE_F " "$SOURCE/fs_config-$SOURCE_META_PARTITION" | head -n 1)"
+                    SOURCE_LINE="${SOURCE_LINE#"$SOURCE_F "}"
+                    echo "$f $SOURCE_LINE" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
                 else
                     _ECHO_STDERR WARN "No fs_config entry found for \"$f\" in \"${SOURCE//$SRC_DIR\//}\". Using default values"
 
                     USER=0
                     GROUP=0
                     MODE=644
-                    if [ -d "$SOURCE/$f" ] || [ -d "$SOURCE/system/$f" ] || [ -d "$SOURCE/${f//system\//}" ]; then
-                        [[ "$PARTITION" == "vendor" ]] && GROUP=2000
+                    if [ -d "$SOURCE/$SOURCE_F" ] || [ -d "$SOURCE/system/$SOURCE_F" ] || [ -d "$SOURCE/${SOURCE_F//system\//}" ]; then
+                        [[ "$TARGET_PARTITION" == "vendor" ]] && GROUP=2000
                         MODE=755
                     fi
 
-                    echo "$f $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+                    echo "$f $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
                 fi
             fi
 
-            if ! grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$f") " "$WORK_DIR/configs/file_context-$PARTITION" 2> /dev/null; then
-                if grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$f") " "$SOURCE/file_context-$PARTITION" 2> /dev/null; then
-                    grep -F "/$(_HANDLE_SPECIAL_CHARS "$f") " "$SOURCE/file_context-$PARTITION" >> "$WORK_DIR/configs/file_context-$PARTITION"
+            TARGET_FC_ENTRY="$(_HANDLE_SPECIAL_CHARS "$f")"
+            SOURCE_FC_ENTRY="$(_HANDLE_SPECIAL_CHARS "$SOURCE_F")"
+
+            if ! grep -q -F "/$TARGET_FC_ENTRY " "$WORK_DIR/configs/file_context-$TARGET_PARTITION" 2> /dev/null; then
+                if grep -q -F "/$SOURCE_FC_ENTRY " "$SOURCE/file_context-$SOURCE_META_PARTITION" 2> /dev/null; then
+                    SOURCE_LINE="$(grep -F "/$SOURCE_FC_ENTRY " "$SOURCE/file_context-$SOURCE_META_PARTITION" | head -n 1)"
+                    SOURCE_LINE="${SOURCE_LINE#"/$SOURCE_FC_ENTRY "}"
+                    echo "/$TARGET_FC_ENTRY $SOURCE_LINE" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
                 else
                     _ECHO_STDERR WARN "No file_context entry found for \"$f\" in \"${SOURCE//$SRC_DIR\//}\". Using default value"
 
-                    LABEL="$(_GET_SELINUX_LABEL "$PARTITION" "/$f")"
+                    LABEL="$(_GET_SELINUX_LABEL "$SOURCE_META_PARTITION" "/$SOURCE_F")"
 
-                    echo "/$(_HANDLE_SPECIAL_CHARS "$f") $LABEL" >> "$WORK_DIR/configs/file_context-$PARTITION"
+                    echo "/$TARGET_FC_ENTRY $LABEL" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
                 fi
             fi
         done
     else
         local TMP="${TARGET_FILE%/.}"
+        local SOURCE_TMP
         TMP="$(dirname "${TMP//$WORK_DIR\//}")"
-        [[ "$PARTITION" == "system" ]] && TMP="${TMP//system\/system\//system/}"
+        [[ "$TARGET_PARTITION" == "system" ]] && TMP="${TMP//system\/system\//system/}"
 
         while [[ "$TMP" != "." ]]; do
             _IS_VALID_PARTITION_NAME "$TMP" && break
 
-            if ! grep -q -F "$TMP " "$WORK_DIR/configs/fs_config-$PARTITION" 2> /dev/null; then
-                if grep -q -F "$TMP " "$SOURCE/fs_config-$PARTITION" 2> /dev/null; then
-                    grep -F "$TMP " "$SOURCE/fs_config-$PARTITION" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+            SOURCE_TMP="$TMP"
+            if $MERGED_PRODUCT; then
+                SOURCE_TMP="${SOURCE_TMP//system\/product\//product/}"
+            elif $MERGED_SYSTEM_EXT; then
+                SOURCE_TMP="${SOURCE_TMP//system\/system_ext\//system_ext/}"
+            fi
+
+            if ! grep -q -F "$TMP " "$WORK_DIR/configs/fs_config-$TARGET_PARTITION" 2> /dev/null; then
+                if grep -q -F "$SOURCE_TMP " "$SOURCE/fs_config-$SOURCE_META_PARTITION" 2> /dev/null; then
+                    SOURCE_LINE="$(grep -F "$SOURCE_TMP " "$SOURCE/fs_config-$SOURCE_META_PARTITION" | head -n 1)"
+                    SOURCE_LINE="${SOURCE_LINE#"$SOURCE_TMP "}"
+                    echo "$TMP $SOURCE_LINE" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
                 else
                     _ECHO_STDERR WARN "No fs_config entry found for \"$TMP\" in \"${SOURCE//$SRC_DIR\//}\". Using default values"
 
                     USER=0
                     GROUP=0
                     MODE=755
-                    [[ "$PARTITION" == "vendor" ]] && GROUP=2000
+                    [[ "$TARGET_PARTITION" == "vendor" ]] && GROUP=2000
 
-                    echo "$TMP $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+                    echo "$TMP $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$TARGET_PARTITION"
                 fi
             fi
 
-            if ! grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$TMP") " "$WORK_DIR/configs/file_context-$PARTITION" 2> /dev/null; then
-                if grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$TMP") " "$SOURCE/file_context-$PARTITION" 2> /dev/null; then
-                    grep -F "/$(_HANDLE_SPECIAL_CHARS "$TMP") " "$SOURCE/file_context-$PARTITION" >> "$WORK_DIR/configs/file_context-$PARTITION"
+            TARGET_FC_ENTRY="$(_HANDLE_SPECIAL_CHARS "$TMP")"
+            SOURCE_FC_ENTRY="$(_HANDLE_SPECIAL_CHARS "$SOURCE_TMP")"
+
+            if ! grep -q -F "/$TARGET_FC_ENTRY " "$WORK_DIR/configs/file_context-$TARGET_PARTITION" 2> /dev/null; then
+                if grep -q -F "/$SOURCE_FC_ENTRY " "$SOURCE/file_context-$SOURCE_META_PARTITION" 2> /dev/null; then
+                    SOURCE_LINE="$(grep -F "/$SOURCE_FC_ENTRY " "$SOURCE/file_context-$SOURCE_META_PARTITION" | head -n 1)"
+                    SOURCE_LINE="${SOURCE_LINE#"/$SOURCE_FC_ENTRY "}"
+                    echo "/$TARGET_FC_ENTRY $SOURCE_LINE" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
                 else
                     _ECHO_STDERR WARN "No file_context entry found for \"$TMP\" in \"${SOURCE//$SRC_DIR\//}\". Using default value"
 
-                    LABEL="$(_GET_SELINUX_LABEL "$PARTITION" "/$TMP")"
+                    LABEL="$(_GET_SELINUX_LABEL "$SOURCE_META_PARTITION" "/$SOURCE_TMP")"
 
-                    echo "/$(_HANDLE_SPECIAL_CHARS "$TMP") $LABEL" >> "$WORK_DIR/configs/file_context-$PARTITION"
+                    echo "/$TARGET_FC_ENTRY $LABEL" >> "$WORK_DIR/configs/file_context-$TARGET_PARTITION"
                 fi
             fi
 
@@ -446,7 +523,10 @@ DELETE_FROM_WORK_DIR()
         FILE="${FILE:1}"
     done
 
-    if ! $TARGET_HAS_SYSTEM_EXT && [[ "$PARTITION" == "system_ext" ]]; then
+    if ! ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true} && [[ "$PARTITION" == "product" ]]; then
+        PARTITION="system"
+        FILE="system/product/$FILE"
+    elif ! $TARGET_HAS_SYSTEM_EXT && [[ "$PARTITION" == "system_ext" ]]; then
         PARTITION="system"
         FILE="system/system_ext/$FILE"
     fi
@@ -692,6 +772,14 @@ SET_METADATA()
         ENTRY="${ENTRY:1}"
     done
 
+    if ! ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true} && [[ "$PARTITION" == "product" ]]; then
+        PARTITION="system"
+        [[ "$ENTRY" != "system/product/"* ]] && ENTRY="system/product/$ENTRY"
+    elif ! $TARGET_HAS_SYSTEM_EXT && [[ "$PARTITION" == "system_ext" ]]; then
+        PARTITION="system"
+        [[ "$ENTRY" != "system/system_ext/"* ]] && ENTRY="system/system_ext/$ENTRY"
+    fi
+
     [ "$PARTITION" != "system" ] && [[ "$ENTRY" != "$PARTITION/"* ]] && ENTRY="$PARTITION/$ENTRY"
 
     local PATTERN
@@ -773,7 +861,11 @@ SET_PROP()
                 FILE="$WORK_DIR/odm/etc/build.prop"
                 ;;
             "product")
-                FILE="$WORK_DIR/product/etc/build.prop"
+                if ${TARGET_OS_BUILD_PRODUCT_PARTITION:-true}; then
+                    FILE="$WORK_DIR/product/etc/build.prop"
+                else
+                    FILE="$WORK_DIR/system/system/product/etc/build.prop"
+                fi
                 ;;
         esac
 
