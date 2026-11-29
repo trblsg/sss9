@@ -1,0 +1,6 @@
+ui_print("Formatting cache, omr and preload (your data is kept)...");
+ifelse(is_mounted("/cache"), unmount("/cache"));
+ifelse(is_mounted("/omr"), unmount("/omr"));
+ifelse(is_mounted("/preload"), unmount("/preload"));
+run_program("/sbin/sh", "/tmp/exynos9810/format_partitions.sh", "post_install") == 0 ||
+    abort("E9810: Failed to format cache/omr/preload.");

@@ -7,6 +7,7 @@
 *.apk binary
 *.apex binary
 *.bin binary
+*.img binary
 *.so binary
 *.jar binary
 *.pk8 binary
@@ -16,6 +17,7 @@
 *.png binary
 *.qmg binary
 *.webp binary
+*.zip binary
 
 # ROM-specific prebuilt blobs
 prebuilts/bootable/deprecated-ota/updater binary
@@ -23,6 +25,7 @@ prebuilts/*/*/*/** binary
 unica/mods/pif/system/bin/rezetprop binary
 
 # Device-specific prebuilt blobs
+platform/exynos9810/installer/repartition/sgdisk binary
 target/a52sxq/patches/wpss/vendor/firmware/** binary
 target/a71/patches/*/*/** binary
 target/a73xq/patches/wpss/vendor/firmware/** binary

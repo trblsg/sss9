@@ -96,6 +96,17 @@ GET_PARTITION_SIZE()
     echo "${!VAR:-0}"
 }
 
+GET_BLOCK_DEVICE_PATH()
+{
+    local PARTITION="$1"
+
+    if [ "${TARGET_BOOT_DEVICE_PATH_UPPERCASE:-false}" = "true" ]; then
+        PARTITION="$(tr '[:lower:]' '[:upper:]' <<< "$PARTITION")"
+    fi
+
+    echo "$TARGET_BOOT_DEVICE_PATH/$PARTITION"
+}
+
 GENERATE_OP_LIST()
 {
     local OP_LIST_FILE="$TMP_DIR/dynamic_partitions_op_list"
@@ -312,6 +323,10 @@ GENERATE_UPDATER_SCRIPT()
 
         PRINT_HEADER
 
+        if [ -f "$SRC_DIR/target/$TARGET_CODENAME/installer/install-start.edify" ]; then
+            cat "$SRC_DIR/target/$TARGET_CODENAME/installer/install-start.edify"
+        fi
+
         if ${TARGET_USE_DYNAMIC_PARTITIONS}; then
         echo -e "\n# --- Start patching dynamic partitions ---\n\n"
         echo -e "# Update dynamic partition metadata\n"
@@ -390,37 +405,41 @@ GENERATE_UPDATER_SCRIPT()
                 echo -e "\n# Patch partition $p\n"
                 echo    "ui_print(\"Patching $p image unconditionally...\");"
                 echo    'show_progress(0.100000, 0);'
-                echo    "block_image_update(\"$TARGET_BOOT_DEVICE_PATH/$p\", package_extract_file(\"$p.transfer.list\"), \"$p.new.dat.br\", \"$p.patch.dat\") ||"
+                echo    "block_image_update(\"$(GET_BLOCK_DEVICE_PATH "$p")\", package_extract_file(\"$p.transfer.list\"), \"$p.new.dat.br\", \"$p.patch.dat\") ||"
                 echo    "  abort(\"E2001: Failed to update $p image.\");"
             done
         fi
         if $HAS_DTBO; then
             echo    'ui_print("Full Patching dtbo.img img...");'
             echo -n 'package_extract_file("dtbo.img", "'
-            echo -n "$TARGET_BOOT_DEVICE_PATH"
-            echo    '/dtbo");'
+            echo -n "$(GET_BLOCK_DEVICE_PATH "dtbo")"
+            echo    '");'
         fi
         if $HAS_INIT_BOOT; then
             echo    'ui_print("Full Patching init_boot.img img...");'
             echo -n 'package_extract_file("init_boot.img", "'
-            echo -n "$TARGET_BOOT_DEVICE_PATH"
-            echo    '/init_boot");'
+            echo -n "$(GET_BLOCK_DEVICE_PATH "init_boot")"
+            echo    '");'
         fi
         if $HAS_VENDOR_BOOT; then
             echo    'ui_print("Full Patching vendor_boot.img img...");'
             echo -n 'package_extract_file("vendor_boot.img", "'
-            echo -n "$TARGET_BOOT_DEVICE_PATH"
-            echo    '/vendor_boot");'
+            echo -n "$(GET_BLOCK_DEVICE_PATH "vendor_boot")"
+            echo    '");'
         fi
         if $HAS_BOOT; then
             echo    'ui_print("Installing boot image...");'
             echo -n 'package_extract_file("boot.img", "'
-            echo -n "$TARGET_BOOT_DEVICE_PATH"
-            echo    '/boot");'
+            echo -n "$(GET_BLOCK_DEVICE_PATH "boot")"
+            echo    '");'
         fi
 
         if $HAS_POST_INSTALL; then
             cat "$SRC_DIR/target/$TARGET_CODENAME/postinstall.edify"
+        fi
+
+        if [ -f "$SRC_DIR/target/$TARGET_CODENAME/installer/install-end.edify" ]; then
+            cat "$SRC_DIR/target/$TARGET_CODENAME/installer/install-end.edify"
         fi
 
         echo    'set_progress(1.000000);'
@@ -467,6 +486,10 @@ mkdir -p "$TMP_DIR"
 [ -d "$TMP_DIR/META-INF/com/google/android" ] && rm -rf "$TMP_DIR/META-INF/com/google/android"
 mkdir -p "$TMP_DIR/META-INF/com/google/android"
 cp --preserve=all "$SRC_DIR/prebuilts/bootable/deprecated-ota/updater" "$TMP_DIR/META-INF/com/google/android/update-binary"
+if [ -f "$SRC_DIR/target/$TARGET_CODENAME/installer/update-binary" ]; then
+    echo "Using target updater-binary"
+    cp --preserve=all "$SRC_DIR/target/$TARGET_CODENAME/installer/update-binary" "$TMP_DIR/META-INF/com/google/android/update-binary"
+fi
 
 while read -r i; do
     PARTITION=$(basename "$i")
@@ -503,6 +526,16 @@ else
     done
 fi
 
+if [ "${TARGET_KERNEL_PAYLOAD_HANDLES_BOOT:-false}" = "true" ]; then
+    # BOOT is written by the target kernel payload. Never package or convert
+    # a stale boot image left over from a previous build in $TMP_DIR.
+    rm -f "$TMP_DIR/boot.img" \
+        "$TMP_DIR/boot.new.dat" \
+        "$TMP_DIR/boot.new.dat.br" \
+        "$TMP_DIR/boot.patch.dat" \
+        "$TMP_DIR/boot.transfer.list"
+fi
+
 while read -r i; do
     PARTITION="$(basename "$i" | sed "s/.img//g")"
 
@@ -525,6 +558,11 @@ done <<< "$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type f -name "*.img")"
 
 while read -r i; do
     IMG="$(basename "$i")"
+    if [ "${TARGET_KERNEL_PAYLOAD_HANDLES_BOOT:-false}" = "true" ] && [ "$IMG" = "boot.img" ]; then
+        echo "Skipping $IMG (installed by the target kernel payload)"
+        rm -f "$TMP_DIR/$IMG"
+        continue
+    fi
     echo "Copying $IMG"
     [ -f "$TMP_DIR/$IMG" ] && rm -f "$TMP_DIR/$IMG"
     cp -a --preserve=all "$i" "$TMP_DIR/$IMG"
@@ -535,6 +573,18 @@ GENERATE_UPDATER_SCRIPT
 
 echo "Generate build_info.txt"
 GENERATE_BUILD_INFO
+
+if [ -d "$SRC_DIR/target/$TARGET_CODENAME/installer/root" ]; then
+    echo "Copying target custom install files"
+    cp -a "$SRC_DIR/target/$TARGET_CODENAME/installer/root/." "$TMP_DIR/"
+fi
+
+if [ -f "$SRC_DIR/target/$TARGET_CODENAME/installer/customize.sh" ]; then
+    echo "Running target custom install script"
+    (
+    . "$SRC_DIR/target/$TARGET_CODENAME/installer/customize.sh"
+    ) || exit 1
+fi
 
 echo "Creating zip"
 [ -f "$OUT_DIR/rom.zip" ] && rm -f "$OUT_DIR/rom.zip"

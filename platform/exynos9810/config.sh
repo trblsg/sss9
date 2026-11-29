@@ -38,7 +38,13 @@ TARGET_OS_BUILD_PRODUCT_PARTITION=false
 TARGET_OS_BUILD_SYSTEM_EXT_PARTITION=false
 
 TARGET_INSTALL_METHOD="zip"
-TARGET_BOOT_DEVICE_PATH="/dev/block/by-name"
+# Exynos9810 by-name nodes are the GPT names (uppercase) under the UFS
+# platform directory. The A16 installer used the same path.
+TARGET_BOOT_DEVICE_PATH="/dev/block/platform/11120000.ufs/by-name"
+TARGET_BOOT_DEVICE_PATH_UPPERCASE=true
+# BOOT is owned by the DS-ACK kernel payload (ramdisk + kernel/dtb repack),
+# not by the generic kernel image copy.
+TARGET_KERNEL_PAYLOAD_HANDLES_BOOT=true
 TARGET_DISABLE_AVB_SIGNING=true
 TARGET_INCLUDE_PATCHED_VBMETA=false
 TARGET_KEEP_ORIGINAL_SIGN=false
