@@ -414,48 +414,69 @@ Lưu ý:
 
 ---
 
-## 11. Trạng thái triển khai Phase 0–1
+## 11. Trạng thái triển khai Phase 0–2
 
 Đã thực hiện trên nhánh `fourteen` (base `upstream/fourteen`, UN1CA 2.5.6):
 
-- Thêm case `essi` trong `unica/config.sh` với nguồn S24 Exynos
-  `SM-S921B/EUX`, API 34, VNDK 33.
-- Tạo `platform/exynos9810/config.sh` cho non-dynamic, ESSI, EROFS và các
-  kích thước phân vùng đã kiểm chứng.
-- Tạo `target/starlte`, `target/star2lte`, `target/crownlte`.
-- Mở rộng `scripts/internal/gen_config_file.sh` để:
-  - source platform config;
-  - phát ra `TARGET_PLATFORM`, `TARGET_USE_DYNAMIC_PARTITIONS`,
-    kích thước phân vùng, `TARGET_BOOT_DEVICE_PATH`;
-  - phát ra `TARGET_OS_BUILD_PRODUCT_PARTITION`.
-- Mở rộng `scripts/internal/create_work_dir.sh` để gộp `/product` vào
-  `/system/product` khi không build phân vùng product riêng.
-- Mở rộng `scripts/internal/build_flashable_zip.sh` để bỏ qua super/lpmake
-  và sinh updater-script ghi trực tiếp vào `/dev/block/by-name/*` khi
-  `TARGET_USE_DYNAMIC_PARTITIONS=false`.
-- Thêm hook áp dụng platform patches trong `scripts/make_rom.sh`.
-- Thêm hỗ trợ product gộp trong `scripts/utils/module_utils.sh`
-  (`GET_PROP`, `SET_PROP`, `ADD_TO_WORK_DIR`, `DELETE_FROM_WORK_DIR`,
-  `SET_METADATA`) và `scripts/apktool.sh`.
-- Cập nhật `unica/patches/debloat/customize.sh` và
-  `unica/patches/uwb/customize.sh` để dùng đường dẫn/helper product gộp.
-- Đặt `SOURCE_HAS_SYSTEM_EXT=true` cho ESSI; target vẫn
-  `TARGET_HAS_SYSTEM_EXT=false` nên system_ext nguồn được gộp vào
-  `/system/system_ext`.
+- Commit `4b9bc666` — scaffolding:
+  - Thêm case `essi` trong `unica/config.sh` với nguồn S24 Exynos
+    `SM-S921B/EUX`, API 34, VNDK 33.
+  - Tạo `platform/exynos9810/config.sh` cho non-dynamic, ESSI, EROFS và các
+    kích thước phân vùng đã kiểm chứng.
+  - Tạo `target/starlte`, `target/star2lte`, `target/crownlte`.
+  - Mở rộng `scripts/internal/gen_config_file.sh` để source platform config
+    và phát ra `TARGET_PLATFORM`, `TARGET_USE_DYNAMIC_PARTITIONS`, kích thước
+    phân vùng, `TARGET_BOOT_DEVICE_PATH`, `TARGET_OS_BUILD_PRODUCT_PARTITION`.
+  - Mở rộng `scripts/internal/create_work_dir.sh` để gộp `/product` vào
+    `/system/product` khi không build phân vùng product riêng.
+  - Mở rộng `scripts/internal/build_flashable_zip.sh` để bỏ qua super/lpmake
+    và sinh updater-script ghi trực tiếp vào by-name khi
+    `TARGET_USE_DYNAMIC_PARTITIONS=false`.
+  - Thêm hook áp dụng platform patches trong `scripts/make_rom.sh`.
+  - Thêm hỗ trợ product gộp trong `scripts/utils/module_utils.sh`
+    (`GET_PROP`, `SET_PROP`, `ADD_TO_WORK_DIR`, `DELETE_FROM_WORK_DIR`,
+    `SET_METADATA`) và `scripts/apktool.sh`.
+  - Cập nhật `unica/patches/debloat/customize.sh` và
+    `unica/patches/uwb/customize.sh` để dùng đường dẫn/helper product gộp.
+  - Đặt `SOURCE_HAS_SYSTEM_EXT=true` cho ESSI; target vẫn
+    `TARGET_HAS_SYSTEM_EXT=false` nên system_ext nguồn được gộp vào
+    `/system/system_ext`.
+
+- Commit `3b4a7fd8` — installer integration:
+  - Thêm payload `platform/exynos9810/installer/` gồm `ramdisk.img` đã kiểm
+    thử, `recovery.fstab`, `sgdisk` arm64 và các script preflight/repartition/
+    format/verify.
+  - `customize.sh` sinh `partition_sizes.prop` từ `config.sh`, kiểm tra
+    SHA-256 của ramdisk/sgdisk, chọn gói DS-ACK theo `erofs`/`ext4`, kiểm tra
+    đủ `floyd/<model>-kernel|dtb` và từ chối `boot.img` cũ.
+  - Thêm hook `install-start.edify`/`install-end.edify`/`customize.sh` cho cả
+    ba target: kiểm tra pin/zip, repartition, ghi ramdisk vào BOOT, cài kernel
+    zip, format cache/OMR/preload sau khi ghi ảnh.
+  - `build_flashable_zip.sh` hỗ trợ đường dẫn by-name chữ hoa, updater-binary
+    override của target, hook `installer/root`, và bỏ `boot.img` khi
+    `TARGET_KERNEL_PAYLOAD_HANDLES_BOOT=true`.
+  - `.gitattributes` đánh dấu `*.img`/`*.zip`/`sgdisk` là binary để
+    `core.autocrlf` không làm hỏng payload.
 
 Đã kiểm tra:
 
-- `bash -n` cho toàn bộ file đã sửa: pass.
-- Sinh `out/config.sh` cho cả ba target: đúng codename, API, ESSI, kích thước
-  phân vùng và override của `crownlte`.
+- `bash -n`/`sh -n` cho toàn bộ file đã sửa: pass.
+- `git diff --check` và kiểm tra CRLF: pass.
+- Sinh `out/config.sh` cho cả ba target: đúng codename, API, ESSI, đường dẫn
+  by-name chữ hoa, cờ kernel-owned BOOT, kích thước phân vùng và override của
+  `crownlte`.
 - Test tổng hợp helper: product gộp (`ADD_TO_WORK_DIR`, `GET_PROP`,
   `SET_PROP`, `DELETE_FROM_WORK_DIR`), product tách rời và system_ext gộp đều
   pass trên Git Bash.
+- Test tổng hợp `customize.sh` với kernel zip giả: stage đúng ramdisk/sgdisk/
+  kernel, `partition_sizes.prop` đúng cho starlte và crownlte, chọn biến thể
+  erofs/ext4 đúng, từ chối `boot.img` cũ.
 
-Chưa làm (Phase 2+):
+Chưa làm (Phase 3+):
 
-- Repartition payload, `sgdisk`, kernel DS-ACK và installer `customize.sh`.
 - Vendor VNDK33 Note10 Lite và device stack.
+- fstab/first-stage init, metadata, keymaster cho API 34.
 - Camera, face/iris, S Pen, DeX, CSC/overlay.
+- Build và boot-test thực tế trên Linux.
 - Pin phiên bản firmware nguồn (hiện `download_fw.sh` luôn tải bản latest;
   cần cung cấp firmware One UI 6.1.1 thủ công nếu Samsung đã đẩy bản mới).
