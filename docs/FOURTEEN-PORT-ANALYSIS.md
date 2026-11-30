@@ -488,9 +488,13 @@ Lưu ý:
 - Test tổng hợp `customize.sh` với kernel zip giả: stage đúng ramdisk/sgdisk/
   kernel, `partition_sizes.prop` đúng cho starlte và crownlte, chọn biến thể
   erofs/ext4 đúng, từ chối `boot.img` cũ.
-- Test tổng hợp Phase 3: `SET/DELETE/ENSURE` metadata, tắt CASS/VaultKeeper
-  (idempotent), identity product/vendor/ODM, chuẩn hóa
-  `system/etc/permissions`, `SANITIZE` khi thiếu file đều pass trên Git Bash.
+- Test tổng hợp Phase 3: `SET/DELETE/ENSURE` metadata (gồm đường dẫn có dấu
+  chấm đã escape), tắt CASS/VaultKeeper (idempotent), identity
+  product/vendor/ODM, chuẩn hóa `system/etc/permissions`, `SANITIZE` khi thiếu
+  file đều pass trên Git Bash.
+- Chạy toàn bộ luồng boot-restore trên cây firmware tổng hợp (vendor/ODM
+  N770F, stock S9, KM3/VNDK-29, Trustonic, sensors, fstab, manifest): pass,
+  không còn cảnh báo awk.
 - Git: `customize.sh` và Keymaster service ở mode `100755`; service được đánh
   dấu binary; kích thước blob trong index khớp file nguồn.
 
