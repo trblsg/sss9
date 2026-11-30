@@ -2,7 +2,7 @@
 
 > Tài liệu phân tích kỹ thuật và ghi chú triển khai.
 >
-> - Ngày: 28/11/2026
+> - Ngày: 28/11/2026 (cập nhật 29/11/2026)
 > - Nhánh làm việc: `fourteen` (base `upstream/fourteen`, UN1CA 2.5.6)
 > - Nhánh tham chiếu: `Android-16` (UN1CA 3.2.1, One UI 8.0, giữ nguyên)
 > - Thiết bị: `starlte`, `star2lte`, `crownlte` (Exynos9810)
@@ -414,7 +414,7 @@ Lưu ý:
 
 ---
 
-## 11. Trạng thái triển khai Phase 0–2
+## 11. Trạng thái triển khai Phase 0–3
 
 Đã thực hiện trên nhánh `fourteen` (base `upstream/fourteen`, UN1CA 2.5.6):
 
@@ -458,6 +458,22 @@ Lưu ý:
   - `.gitattributes` đánh dấu `*.img`/`*.zip`/`sgdisk` là binary để
     `core.autocrlf` không làm hỏng payload.
 
+- Commit `f54d3faa` — boot restore:
+  - Thêm `platform/exynos9810/metadata/` gồm metadata vendor/ODM đã kiểm
+    chứng từ `Android-16` (`fs_config`, `file_context`) và manifest symlink
+    SYSTEM.
+  - Thêm hook `patches-final` trong `scripts/make_rom.sh`, chạy sau
+    `unica/mods` và trước bước rebuild APK/JAR.
+  - Thêm module `10-boot-restore`: ghép vendor/ODM Note10 Lite
+    `SM-N770F_PHN`, lấy KM3 và thư viện VNDK-29 từ firmware stock của target,
+    pin `ro.build.version.security_patch` theo
+    `ro.vendor.keymaster.os_patchlvl`, tắt CASS/VaultKeeper và loại bỏ KM4.
+  - Chuẩn hóa quyền/owner/SELinux label theo metadata; kiểm tra ABI VNDK-29,
+    Trustonic TL bin, fstab và patch level trước khi đóng gói.
+  - Keymaster4 và graphics compatibility của `Android-16` được giữ dưới dạng
+    asset tùy chọn, mặc định tắt cho boot-only.
+  - Đánh dấu binary Keymaster service trong `.gitattributes`.
+
 Đã kiểm tra:
 
 - `bash -n`/`sh -n` cho toàn bộ file đã sửa: pass.
@@ -471,12 +487,21 @@ Lưu ý:
 - Test tổng hợp `customize.sh` với kernel zip giả: stage đúng ramdisk/sgdisk/
   kernel, `partition_sizes.prop` đúng cho starlte và crownlte, chọn biến thể
   erofs/ext4 đúng, từ chối `boot.img` cũ.
+- Test tổng hợp Phase 3: `SET/DELETE/ENSURE` metadata, tắt CASS/VaultKeeper
+  (idempotent), identity product/vendor/ODM, chuẩn hóa
+  `system/etc/permissions`, `SANITIZE` khi thiếu file đều pass trên Git Bash.
+- Git: `customize.sh` và Keymaster service ở mode `100755`; service được đánh
+  dấu binary; kích thước blob trong index khớp file nguồn.
 
-Chưa làm (Phase 3+):
+Chưa làm (Phase 4+):
 
-- Vendor VNDK33 Note10 Lite và device stack.
-- fstab/first-stage init, metadata, keymaster cho API 34.
+- Build và boot-test thực tế trên Linux với nguồn S24 `SM-S921B/EUX`, firmware
+  stock S9 làm nguồn KM3/VNDK-29 và donor `SM-N770F_PHN`.
+- Xác minh trên máy thật việc tắt CASS/VaultKeeper, xóa KM4 và biên dịch
+  SELinux CIL; boot permissive trước.
+- Chỉ bật Keymaster4 phần mềm hoặc graphics compatibility nếu boot thực tế
+  yêu cầu.
 - Camera, face/iris, S Pen, DeX, CSC/overlay.
-- Build và boot-test thực tế trên Linux.
 - Pin phiên bản firmware nguồn (hiện `download_fw.sh` luôn tải bản latest;
-  cần cung cấp firmware One UI 6.1.1 thủ công nếu Samsung đã đẩy bản mới).
+  cần cung cấp firmware One UI 6.1.1 và N770F HXA3 thủ công nếu Samsung đã đẩy
+  bản mới).
