@@ -99,6 +99,26 @@ _EXYNOS9810_SET_METADATA_SAFE()
     echo "$PATTERN $LABEL" >> "$WORK_DIR/configs/file_context-$PARTITION"
 }
 
+_EXYNOS9810_SET_FS_CONFIG_SAFE()
+{
+    local PARTITION="$1"
+    local ENTRY="$2"
+    local USER="$3"
+    local GROUP="$4"
+    local MODE="$5"
+
+    while [[ "${ENTRY:0:1}" == "/" ]]; do
+        ENTRY="${ENTRY:1}"
+    done
+    [ "$PARTITION" != "system" ] && [[ "$ENTRY" != "$PARTITION/"* ]] && ENTRY="$PARTITION/$ENTRY"
+
+    touch "$WORK_DIR/configs/fs_config-$PARTITION"
+    awk -v entry="$ENTRY" '$1 != entry { print }' \
+        "$WORK_DIR/configs/fs_config-$PARTITION" > "$WORK_DIR/configs/fs_config-$PARTITION.tmp"
+    mv -f "$WORK_DIR/configs/fs_config-$PARTITION.tmp" "$WORK_DIR/configs/fs_config-$PARTITION"
+    echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+}
+
 _EXYNOS9810_DEFAULT_MODE()
 {
     local PARTITION="$1"
@@ -1175,6 +1195,27 @@ _EXYNOS9810_FIX_SYSTEM_PERMISSION_CASE()
         sed -i 's|/system/etc/Permissions|/system/etc/permissions|g' "$WORK_DIR/configs/file_context-system" || true
 }
 
+_EXYNOS9810_RESTORE_VENDOR_BIN_GROUPS()
+{
+    local ROOT="$WORK_DIR/vendor/bin"
+    local FS_CONFIG="$WORK_DIR/configs/fs_config-vendor"
+    local ENTRY
+    local REL
+    local MODE
+
+    [ -d "$ROOT" ] || return 0
+    touch "$FS_CONFIG"
+
+    # Samsung vendor executables use group 2000 (shell). The donor metadata and
+    # the appends above can leave individual binaries with group 0; normalize
+    # the whole tree once, after every other metadata edit.
+    while IFS= read -r -d '' ENTRY; do
+        REL="vendor/bin${ENTRY#$ROOT}"
+        MODE="$(_EXYNOS9810_DEFAULT_MODE "vendor" "$REL" "$ENTRY")"
+        _EXYNOS9810_SET_FS_CONFIG_SAFE "vendor" "$REL" 0 2000 "$MODE"
+    done < <(find "$ROOT" -mindepth 0 -print0)
+}
+
 _EXYNOS9810_VERIFY()
 {
     local MANIFEST="$WORK_DIR/vendor/etc/vintf/manifest.xml"
@@ -1293,6 +1334,14 @@ PY
         echo "E9810: vendor build.prop is missing ro.security.cass.feature=0" >&2
         return 1
     }
+    if grep -Rqs '^ro\.security\.cass\.feature=1' \
+            "$WORK_DIR/vendor/build.prop" \
+            "$WORK_DIR/odm/etc/build.prop" \
+            "$WORK_DIR/system/odm/etc/build.prop" \
+            "$WORK_DIR/system/system/build.prop"; then
+        echo "E9810: A legacy CASS feature prop is still enabled; enforcing kernels may bootloop" >&2
+        return 1
+    fi
     grep -q '^ro\.vendor\.keymaster\.os_patchlvl=' "$WORK_DIR/vendor/build.prop" || {
         echo "E9810: vendor build.prop is missing the Keymaster OS patch level" >&2
         return 1
@@ -1331,6 +1380,7 @@ fi
 _EXYNOS9810_APPLY_TARGET_IDENTITY || return 1
 _EXYNOS9810_RESTORE_SOURCE_SYSTEM_SYMLINKS || return 1
 _EXYNOS9810_FIX_SYSTEM_PERMISSION_CASE
+_EXYNOS9810_RESTORE_VENDOR_BIN_GROUPS
 _EXYNOS9810_VERIFY || return 1
 
 _EXYNOS9810_DEDUP_METADATA "system"

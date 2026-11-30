@@ -468,8 +468,9 @@ Lưu ý:
     `SM-N770F_PHN`, lấy KM3 và thư viện VNDK-29 từ firmware stock của target,
     pin `ro.build.version.security_patch` theo
     `ro.vendor.keymaster.os_patchlvl`, tắt CASS/VaultKeeper và loại bỏ KM4.
-  - Chuẩn hóa quyền/owner/SELinux label theo metadata; kiểm tra ABI VNDK-29,
-    Trustonic TL bin, fstab và patch level trước khi đóng gói.
+  - Chuẩn hóa quyền/owner/SELinux label theo metadata, gồm group 2000 cho
+    `vendor/bin`; kiểm tra ABI VNDK-29, Trustonic TL bin, fstab và patch level
+    trước khi đóng gói.
   - Keymaster4 và graphics compatibility của `Android-16` được giữ dưới dạng
     asset tùy chọn, mặc định tắt cho boot-only.
   - Đánh dấu binary Keymaster service trong `.gitattributes`.
