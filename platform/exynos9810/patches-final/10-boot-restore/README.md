@@ -35,6 +35,11 @@ Audio, camera, RIL, Wi-Fi, Smart View and supplementary SELinux policy are not
 ported here yet. Boot with a permissive kernel first, then turn real denials
 into policy.
 
+The common Note10 Lite vendor/ODM baseline is used for all three targets. The
+per-target A16 hardware overlay (camera, audio, NFC) is not part of this
+milestone: its payload is not present in this repository. Add it only after the
+common baseline boots, so hardware changes cannot hide boot regressions.
+
 ## Required firmware
 
 Two firmware trees must be present under `$FW_DIR`:

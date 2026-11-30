@@ -506,6 +506,8 @@ Chưa làm (Phase 4+):
   SELinux CIL; boot permissive trước.
 - Chỉ bật Keymaster4 phần mềm hoặc graphics compatibility nếu boot thực tế
   yêu cầu.
+- Overlay phần cứng vendor riêng cho `starlte`/`crownlte` (camera, audio, NFC)
+  từ cây A16; hiện cả ba dùng chung baseline N770F.
 - Camera, face/iris, S Pen, DeX, CSC/overlay.
 - Pin phiên bản firmware nguồn (hiện `download_fw.sh` luôn tải bản latest;
   cần cung cấp firmware One UI 6.1.1 và N770F HXA3 thủ công nếu Samsung đã đẩy
