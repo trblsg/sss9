@@ -58,14 +58,14 @@ _EXYNOS9810_DELETE_METADATA()
 
     touch "$WORK_DIR/configs/fs_config-$PARTITION" "$WORK_DIR/configs/file_context-$PARTITION"
 
-    awk -v entry="$ENTRY" '$1 != entry { print }' \
+    ENTRY="$ENTRY" awk '$1 != ENVIRON["ENTRY"] { print }' \
         "$WORK_DIR/configs/fs_config-$PARTITION" > "$WORK_DIR/configs/fs_config-$PARTITION.tmp"
     mv -f "$WORK_DIR/configs/fs_config-$PARTITION.tmp" "$WORK_DIR/configs/fs_config-$PARTITION"
 
     RAW_CONTEXT="$CONTEXT"
     ESCAPED_CONTEXT="/$(_HANDLE_SPECIAL_CHARS "${CONTEXT#/}")"
-    awk -v raw="$RAW_CONTEXT" -v escaped="$ESCAPED_CONTEXT" \
-        '$1 != raw && $1 != escaped { print }' \
+    RAW_CONTEXT="$RAW_CONTEXT" ESCAPED_CONTEXT="$ESCAPED_CONTEXT" awk \
+        '$1 != ENVIRON["RAW_CONTEXT"] && $1 != ENVIRON["ESCAPED_CONTEXT"] { print }' \
         "$WORK_DIR/configs/file_context-$PARTITION" > "$WORK_DIR/configs/file_context-$PARTITION.tmp"
     mv -f "$WORK_DIR/configs/file_context-$PARTITION.tmp" "$WORK_DIR/configs/file_context-$PARTITION"
 }
@@ -88,12 +88,12 @@ _EXYNOS9810_SET_METADATA_SAFE()
     touch "$WORK_DIR/configs/fs_config-$PARTITION" "$WORK_DIR/configs/file_context-$PARTITION"
     PATTERN="/$(_HANDLE_SPECIAL_CHARS "$ENTRY")"
 
-    awk -v entry="$ENTRY" '$1 != entry { print }' \
+    ENTRY="$ENTRY" awk '$1 != ENVIRON["ENTRY"] { print }' \
         "$WORK_DIR/configs/fs_config-$PARTITION" > "$WORK_DIR/configs/fs_config-$PARTITION.tmp"
     mv -f "$WORK_DIR/configs/fs_config-$PARTITION.tmp" "$WORK_DIR/configs/fs_config-$PARTITION"
     echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
 
-    awk -v pattern="$PATTERN" '$1 != pattern { print }' \
+    PATTERN="$PATTERN" awk '$1 != ENVIRON["PATTERN"] { print }' \
         "$WORK_DIR/configs/file_context-$PARTITION" > "$WORK_DIR/configs/file_context-$PARTITION.tmp"
     mv -f "$WORK_DIR/configs/file_context-$PARTITION.tmp" "$WORK_DIR/configs/file_context-$PARTITION"
     echo "$PATTERN $LABEL" >> "$WORK_DIR/configs/file_context-$PARTITION"
@@ -113,7 +113,7 @@ _EXYNOS9810_SET_FS_CONFIG_SAFE()
     [ "$PARTITION" != "system" ] && [[ "$ENTRY" != "$PARTITION/"* ]] && ENTRY="$PARTITION/$ENTRY"
 
     touch "$WORK_DIR/configs/fs_config-$PARTITION"
-    awk -v entry="$ENTRY" '$1 != entry { print }' \
+    ENTRY="$ENTRY" awk '$1 != ENVIRON["ENTRY"] { print }' \
         "$WORK_DIR/configs/fs_config-$PARTITION" > "$WORK_DIR/configs/fs_config-$PARTITION.tmp"
     mv -f "$WORK_DIR/configs/fs_config-$PARTITION.tmp" "$WORK_DIR/configs/fs_config-$PARTITION"
     echo "$ENTRY $USER $GROUP $MODE capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
