@@ -102,6 +102,11 @@ if $BUILD_ROM; then
     echo -e "\n- Applying ROM mods..."
     bash "$SRC_DIR/scripts/internal/apply_modules.sh" "$SRC_DIR/unica/mods"
 
+    if [ -n "${TARGET_PLATFORM:-}" ] && [ -d "$SRC_DIR/platform/$TARGET_PLATFORM/patches-final" ]; then
+        echo -e "\n- Applying final platform patches..."
+        bash "$SRC_DIR/scripts/internal/apply_modules.sh" "$SRC_DIR/platform/$TARGET_PLATFORM/patches-final"
+    fi
+
     echo -e "\n- Recompiling APKs/JARs..."
     while read -r i; do
         bash "$SRC_DIR/scripts/apktool.sh" b "$i"

@@ -1,0 +1,4 @@
+name=Exynos9810 fourteen boot restore
+version=1
+author=UN1CA Exynos9810 port
+description=Restores the Note10 Lite VNDK33 vendor/ODM baseline, the stock Keymaster 3.0 stack, physical fstabs, metadata and boot compatibility props for the fourteen port.
